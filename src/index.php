@@ -1,0 +1,511 @@
+<?php
+session_start();
+
+class SiteData{
+    private $host;
+    private $user;
+    private $dbname;
+    private $pass;
+    private $port;
+    function __construct($host, $dbname,$user, $pass, $port){
+        $this->host = $host;
+        $this->user = $user;
+        $this->dbname = $dbname;
+        $this->pass = $pass;
+        $this->port = $port;
+    }
+    function getHost(){
+        return $this->host;
+    }
+    function getUser(){
+        return $this->user;
+    }
+    function getDbname(){
+        return $this->dbname;
+    }
+    function getPass(){
+        return $this->pass;
+    }
+    function getPort(){
+        return $this->port;
+    }
+
+}
+
+
+
+class Inregistrare{
+    private $sql = "INSERT INTO users ( user_name, password_hash, profile_image_path) VALUES (:username, :password , :profile_path )";
+    private $uploadDirectory= 'uploads/avatars/';
+    private $username;
+    private $password;
+    function __construct($username, $password ){
+        $this->username = $username;
+        $this->password = $password;
+    }
+    function getHash(){
+        return password_hash($this->password, PASSWORD_DEFAULT);
+    }
+    function getSql(){
+        return $this->sql;
+    }
+    function getUploadDirectory(){
+        return $this->uploadDirectory;
+    }
+    function getUserName(){
+        return $this->username;
+    }
+    function getPassword(){
+        return $this->password;
+    }
+
+}
+
+$site_data = new SiteData('db',getenv('MYSQL_DATABASE'),getenv('MYSQL_USER'),getenv('MYSQL_PASSWORD'),3306);
+
+$host = $site_data->getHost();
+$dbname = $site_data->getDbname();
+$user = $site_data->getUser();
+$pass = $site_data->getPass();
+$port = $site_data->getPort();
+
+
+try {
+
+    if (!isset($pdo)) {
+        $dsn = "mysql:host={$host};port={$port};dbname={$dbname};charset=utf8mb4";
+        $options = [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            PDO::ATTR_EMULATE_PREPARES => false,
+        ];
+        $pdo = new PDO($dsn, $user, $pass, $options);
+    }
+} catch (\PDOException $e) {
+    error_log("Eroare conectare la baza de date" . $e->getMessage());
+    exit; 
+}
+
+require_once 'functions/auth_token_functions.php';
+
+
+$page = $_GET['page'] ?? 'home';
+$allowedPages = ['home', 'about', 'login', 'logout', 'register', 'dashboard','admin'];
+
+
+$pageTitle = 'Numele siteul meu';
+$contentFile = '';         
+$loginError = '';          
+
+if (!isset($_SESSION['user_id'])) {
+    loginWithRememberMeCookie($pdo);
+
+}
+if ($page === 'logout') {
+    session_unset();   
+    session_destroy();  
+    $userId = $_SESSION['user_id'] ?? null;
+    if ($userId) {
+        clearUserTokens($pdo, $userId);
+    }
+    clearRememberMeCookie();
+    $_SESSION = [];
+
+    if (ini_get("session.use_cookies")) {
+        $params = session_get_cookie_params();
+        setcookie(
+            session_name(),
+            '',
+            time() - 42000,
+            $params["path"],
+            $params["domain"],
+            $params["secure"],
+            $params["httponly"]
+        );
+    }
+
+    header('Location: index.php?page=login'); 
+    exit; 
+
+}elseif($page == 'admin' && $_SERVER['REQUEST_METHOD'] === 'POST'  && isset($pdo))
+{
+    if (!isset($_SESSION['user_id']) || !isset($_SESSION['is_admin']) || $_SESSION['is_admin'] != 1) {
+        // It's better to redirect to a non-admin page or login if auth fails for POST
+        $_SESSION['login_error'] = 'You must be an admin to perform this action.';
+        header('Location: index.php?page=login'); // Or home
+        exit;
+    }
+
+    // Preserve search terms for redirect
+    // Prioritize POSTed hidden fields, then fall back to GET (e.g., if somehow a POST was made without them)
+    $redirectSearchTerm = isset($_POST['search_term_hidden']) ? trim($_POST['search_term_hidden'])
+                         : (isset($_GET['search_term']) ? trim($_GET['search_term']) : '');
+    $redirectUserSearchTerm = isset($_POST['user_search_term_hidden']) ? trim($_POST['user_search_term_hidden'])
+                             : (isset($_GET['user_search_term']) ? trim($_GET['user_search_term']) : ''); // NEW
+
+    $redirectBaseUrl = 'index.php?page=admin';
+    $redirectParams = [];
+    if (!empty($redirectSearchTerm)) {
+        $redirectParams[] = 'search_term=' . urlencode($redirectSearchTerm);
+    }
+    if (!empty($redirectUserSearchTerm)) { // NEW
+        $redirectParams[] = 'user_search_term=' . urlencode($redirectUserSearchTerm);
+    }
+
+    $actionStatusParam = ''; // To hold status like 'avatar_status=success' or 'status=admin_comment_deleted_success'
+
+    if (isset($_POST['action']) && $_POST['action'] === 'delete_comment_admin') {
+        $commentIdToDelete = filter_input(INPUT_POST, 'comment_id', FILTER_VALIDATE_INT);
+        if (!$commentIdToDelete || $commentIdToDelete <= 0) {
+            $actionStatusParam = 'status=admin_delete_invalid_id';
+        } else {
+            try {
+                $sql = "DELETE FROM comments WHERE id = :comment_id";
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([':comment_id' => $commentIdToDelete]);
+                if ($stmt->rowCount() > 0) {
+                    $actionStatusParam = 'status=admin_comment_deleted_success';
+                } else {
+                    $actionStatusParam = 'status=admin_comment_not_found_or_delete_failed';
+                }
+            } catch (PDOException $e) {
+                error_log("Admin: Error deleting comment ID {$commentIdToDelete}: " . $e->getMessage());
+                $actionStatusParam = 'status=admin_delete_error_db';
+            }
+        }
+    } elseif (isset($_POST['action']) && $_POST['action'] === 'update_comment_admin') {
+        $commentIdToUpdate = filter_input(INPUT_POST, 'comment_id', FILTER_VALIDATE_INT);
+        $newContent = trim($_POST['comment_content'] ?? '');
+
+        if (!$commentIdToUpdate || $commentIdToUpdate <= 0) {
+            $actionStatusParam = 'status=admin_update_invalid_id';
+        } elseif (empty($newContent)) {
+            $actionStatusParam = 'status=admin_update_empty_content&comment_id_error=' . $commentIdToUpdate;
+        } else {
+            try {
+                $checkSql = "SELECT id FROM comments WHERE id = :comment_id";
+                $checkStmt = $pdo->prepare($checkSql);
+                $checkStmt->execute([':comment_id' => $commentIdToUpdate]);
+                if (!$checkStmt->fetch()) {
+                    $actionStatusParam = 'status=admin_comment_not_found_for_update';
+                } else {
+                    $sql = "UPDATE comments SET content = :content, updated_at = NOW() WHERE id = :comment_id";
+                    $stmt = $pdo->prepare($sql);
+                    $stmt->execute([':content' => $newContent, ':comment_id' => $commentIdToUpdate]);
+                    if ($stmt->rowCount() > 0) {
+                        $actionStatusParam = 'status=admin_comment_updated_success';
+                    } else {
+                        $actionStatusParam = 'status=admin_comment_update_no_change';
+                    }
+                }
+            } catch (PDOException $e) {
+                error_log("Admin: Error updating comment ID {$commentIdToUpdate}: " . $e->getMessage());
+                $actionStatusParam = 'status=admin_update_error_db';
+            }
+        }
+    } elseif (isset($_POST['action']) && $_POST['action'] === 'update_user_avatar_admin') {
+        $userIdToUpdateAvatar = filter_input(INPUT_POST, 'user_id_for_avatar', FILTER_VALIDATE_INT);
+        // Initialize with a generic error in case something unexpected happens early
+        $avatarSpecificStatus = 'avatar_status=error_unknown'; 
+
+        if (!$userIdToUpdateAvatar || $userIdToUpdateAvatar <= 0) {
+            $avatarSpecificStatus = 'avatar_status=error_user_not_found';
+        } elseif (!isset($_FILES['new_avatar']) || $_FILES['new_avatar']['error'] == UPLOAD_ERR_NO_FILE) {
+            $avatarSpecificStatus = 'avatar_status=error_no_file';
+        } elseif ($_FILES['new_avatar']['error'] !== UPLOAD_ERR_OK) {
+            error_log("Avatar upload error for user {$userIdToUpdateAvatar}: " . $_FILES['new_avatar']['error']);
+            $avatarSpecificStatus = 'avatar_status=error_upload&err_code=' . $_FILES['new_avatar']['error'];
+        } else {
+            $uploadDir = 'uploads/avatars/';
+            if (!is_dir($uploadDir)) {
+                if (!mkdir($uploadDir, 0775, true)) {
+                    error_log("Failed to create avatar upload directory: {$uploadDir}");
+                    $avatarSpecificStatus = 'avatar_status=error_move_file'; // Generic error
+                }
+            }
+
+            if (is_dir($uploadDir) && !is_writable($uploadDir)) { // Check writability after attempting creation
+                error_log("Avatar upload directory {$uploadDir} is not writable.");
+                $avatarSpecificStatus = 'avatar_status=error_dir_not_writable';
+            } elseif (!is_dir($uploadDir)){ // If mkdir failed and it's still not a dir
+                 $avatarSpecificStatus = 'avatar_status=error_move_file'; // Directory issue
+            }else { // Directory exists and is writable (or was just created successfully)
+                $allowedMimeTypes = ['image/jpeg', 'image/png', 'image/gif'];
+                $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                $mimeType = finfo_file($finfo, $_FILES['new_avatar']['tmp_name']);
+                finfo_close($finfo);
+
+                if (!in_array($mimeType, $allowedMimeTypes)) {
+                    $avatarSpecificStatus = 'avatar_status=error_file_type';
+                } else {
+                    $maxFileSize = 2 * 1024 * 1024; // 2MB
+                    if ($_FILES['new_avatar']['size'] > $maxFileSize) {
+                        $avatarSpecificStatus = 'avatar_status=error_file_size';
+                    } else {
+                        $userStmt = $pdo->prepare("SELECT user_name, profile_image_path FROM users WHERE id = :id");
+                        $userStmt->execute([':id' => $userIdToUpdateAvatar]);
+                        $userForAvatar = $userStmt->fetch();
+
+                        if (!$userForAvatar) {
+                            $avatarSpecificStatus = 'avatar_status=error_user_not_found';
+                        } else {
+                            $originalFileName = basename($_FILES['new_avatar']['name']);
+                            $fileExtension = strtolower(pathinfo($originalFileName, PATHINFO_EXTENSION));
+                            $safeUserNamePart = preg_replace("/[^a-zA-Z0-9_]+/", "_", $userForAvatar['user_name']);
+                            $newFileName = "user_" . $userIdToUpdateAvatar . "_" . $safeUserNamePart . "_" . time() . "." . $fileExtension;
+                            $targetFilePath = $uploadDir . $newFileName;
+                            $dbPath = $targetFilePath;
+
+                            $oldAvatarPath = $userForAvatar['profile_image_path'];
+                            if (!empty($oldAvatarPath) && file_exists($oldAvatarPath) &&
+                                strpos($oldAvatarPath, 'default-avatar') === false &&
+                                strpos($oldAvatarPath, $uploadDir) === 0) {
+                                if (!unlink($oldAvatarPath)) {
+                                    error_log("Admin: Failed to delete old avatar {$oldAvatarPath} for user {$userIdToUpdateAvatar}. Check permissions.");
+                                }
+                            }
+
+                            if (move_uploaded_file($_FILES['new_avatar']['tmp_name'], $targetFilePath)) {
+                                try {
+                                    $updateSql = "UPDATE users SET profile_image_path = :path WHERE id = :id";
+                                    $updateStmt = $pdo->prepare($updateSql);
+                                    $updateStmt->execute([':path' => $dbPath, ':id' => $userIdToUpdateAvatar]);
+                                    $avatarSpecificStatus = 'avatar_status=success';
+                                } catch (PDOException $e) {
+                                    error_log("Admin: Error updating avatar path for user {$userIdToUpdateAvatar}: " . $e->getMessage());
+                                    if (file_exists($targetFilePath)) { unlink($targetFilePath); }
+                                    $avatarSpecificStatus = 'avatar_status=error_db';
+                                }
+                            } else {
+                                error_log("Admin: Failed to move uploaded avatar for user {$userIdToUpdateAvatar} to {$targetFilePath}");
+                                $avatarSpecificStatus = 'avatar_status=error_move_file';
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        $actionStatusParam = $avatarSpecificStatus; // Assign the specific avatar status to the general action status
+    } else {
+        // Fallback for unknown admin POST actions or if no action was matched
+        // No specific status, just redirect with search terms
+    }
+
+    // Construct final redirect URL
+    if (!empty($actionStatusParam)) {
+        $redirectParams[] = $actionStatusParam;
+    }
+    $finalRedirectUrl = $redirectBaseUrl . (empty($redirectParams) ? '' : '&' . implode('&', $redirectParams));
+    header('Location: ' . $finalRedirectUrl);
+    exit;
+}
+ elseif ($page === 'admin' && (!isset($_SESSION['user_id']) || !isset($_SESSION['is_admin']) || $_SESSION['is_admin'] != 1)) {
+    // If trying to access admin page but not logged in as an admin, redirect to login
+    $_SESSION['login_error'] = 'You must be an admin to access this page.';
+    header('Location: index.php?page=home');
+    exit;
+}
+elseif($page == 'dashboard' && $_SERVER['REQUEST_METHOD'] === 'POST'  && isset($pdo)){
+    if (!isset($_SESSION['user_id'])) {
+    $_SESSION['login_error'] = 'Logativa va rog ca sa va vizualizati date.';
+    
+    header('Location: index.php?page=login');
+    exit;
+}
+
+$addCommentError = '';
+$deleteCommentError = '';
+$statusMessage = '';
+$fetchDbError = null; 
+$userComments = [];
+$currentUserId = $_SESSION['user_id']; 
+    if (isset($_POST['action']) && $_POST['action'] === 'add_comment') {
+        $content = trim($_POST['comment_content'] ?? '');
+
+        if (empty($content)) {
+            
+            header('Location: index.php?page=dashboard&status=comment_add_empty'); 
+            exit;
+        } else {
+            try {
+                $sql = "INSERT INTO comments (user_id, content) VALUES (:user_id, :content)";
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([':user_id' => $currentUserId, ':content' => $content]);
+                header('Location: index.php?page=dashboard&status=comment_added');
+                exit;
+            } catch (PDOException $e) {
+                error_log("Error adding comment for user {$currentUserId}: " . $e->getMessage());
+                header('Location: index.php?page=dashboard&status=comment_add_error');
+                exit;
+            }
+        }
+    } elseif (isset($_POST['action']) && $_POST['action'] === 'delete_comment') {
+        $commentIdToDelete = filter_input(INPUT_POST, 'comment_id', FILTER_VALIDATE_INT);
+
+        if (!$commentIdToDelete || $commentIdToDelete <= 0) {
+            header('Location: index.php?page=dashboard&status=comment_invalid_id');
+            exit;
+        } else {
+            try {
+                $authSql = "SELECT user_id FROM comments WHERE id = :comment_id";
+                $authStmt = $pdo->prepare($authSql);
+                $authStmt->execute([':comment_id' => $commentIdToDelete]);
+                $commentOwner = $authStmt->fetchColumn();
+
+                if ($commentOwner === false) {
+                    header('Location: index.php?page=dashboard&status=comment_not_found');
+                    exit;
+                } elseif ($commentOwner != $currentUserId) {
+                    error_log("Auth failed: User {$currentUserId} attempting to delete comment {$commentIdToDelete} owned by {$commentOwner}");
+                    header('Location: index.php?page=dashboard&status=comment_auth_error');
+                    exit;
+                } else {
+                    // Proceed with deletion
+                    $deleteSql = "DELETE FROM comments WHERE id = :comment_id AND user_id = :user_id";
+                    $deleteStmt = $pdo->prepare($deleteSql);
+                    $deleteStmt->execute([':comment_id' => $commentIdToDelete, ':user_id' => $currentUserId]);
+
+                    if ($deleteStmt->rowCount() > 0) {
+                        header('Location: index.php?page=dashboard&status=comment_deleted');
+                        exit;
+                    } else {
+                        
+                        header('Location: index.php?page=dashboard&status=comment_delete_failed');
+                        exit;
+                    }
+                }
+            } catch (PDOException $e) {
+                error_log("Error deleting comment {$commentIdToDelete} for user {$currentUserId}: " . $e->getMessage());
+                header('Location: index.php?page=dashboard&status=comment_delete_error'); 
+                exit;
+            }
+        }
+    }
+}
+
+elseif ($page == 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $user_nou = new Inregistrare(trim($_POST['username'] ?? ''), $_POST['password'] ?? '');
+    $originalFileName = basename($_FILES['avatar_user_nou']['name']);
+    $temporaryPath = $_FILES['avatar_user_nou']['tmp_name'];
+    $destinationPath = $user_nou->getUploadDirectory() . $originalFileName;
+    move_uploaded_file($temporaryPath, $destinationPath);
+    if (empty($user_nou->getUserName()) || empty($user_nou->getPassword())) {
+        $loginError = 'Nu a fost dat user sau parola';
+        echo "<script type='text/javascript'>alert('$loginError');</script>";
+    } else {
+        try {
+            $stmt = $pdo->prepare($user_nou->getSql());
+            $stmt->execute([
+                ':username' => $user_nou->getUserName(),
+                ':profile_path' => "uploads/avatars/$originalFileName",
+                ':password' => $user_nou->getHash()
+
+            ]);
+        } catch (\PDOException $e) {
+
+            $loginError = 'Eroare la logare';
+        }
+        $page = 'login';
+    }
+} elseif ($page === 'login' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    
+    $username = trim($_POST['username'] ?? '');
+    $password = $_POST['password'] ?? '';
+    $rememberMe = isset($_POST['remember_me']); 
+    $_SESSION['robot'] = true;
+    if (empty($username) || empty($password)) {
+        $loginError = 'Nu a fost dat user sau parola';
+        echo "<script type='text/javascript'>alert('$loginError');</script>";
+    } else {
+        $stmt = $pdo->prepare("SELECT id, user_name ,  password_hash FROM users WHERE user_name = ?");
+        try {
+            $stmt->execute([$username]);
+            $user = $stmt->fetch(); 
+            
+            if ($user && password_verify($password, $user['password_hash'])) {
+                $_SESSION['user_id'] = $user['id'];
+                $_SESSION['username'] = $user['user_name'];
+                if ($rememberMe) {
+
+                    createRememberMeToken($pdo, $user['id']);
+                } else {
+                    
+                    clearUserTokens($pdo, $user['id']);
+                    clearRememberMeCookie();
+                }
+                header('Location: index.php?page=home'); 
+                exit;
+            } else {
+                
+                $loginError = 'Invalid username or password.';
+            }
+        } catch (\PDOException $e) {
+            error_log('Eroare logare baza de date ' . $e->getMessage());
+            $loginError = 'A aparut o eroare la logare';
+        }
+    }
+    $page = 'login';
+}
+
+switch ($page) {
+    case 'about':
+        $pageTitle = 'Despre noi';
+        $contentFile = 'pages/about.php';
+        break;
+    case 'register':
+        $pageTitle = 'Inregistrare';
+        $contentFile = 'pages/register.php';
+        break;
+    case 'dashboard':
+        $pageTitle = 'Administrare date';
+        $contentFile = 'pages/dashboard.php';
+        break;
+    case 'admin':
+        $pageTitle = 'admin';
+        $contentFile = 'pages/admin.php';
+        break;
+    case 'login':
+        if (isset($_SESSION['user_id'])) {
+            header('Location: index.php?page=home');
+            exit;
+        }
+        $pageTitle = 'Logare';
+        $contentFile = 'pages/login.php';
+        break;
+
+    case 'home':
+    default:
+        if (!in_array($page, $allowedPages) && $page !== 'home') {
+            http_response_code(404); 
+            $pageTitle = 'Page Not Found';
+            $contentFile = 'pages/404.php';
+            error_log("404 Not Found: Tried to access non-existent page '{$page}'");
+        } else {
+            $pageTitle = 'Welcome Home';
+            $contentFile = 'pages/home.php';
+        }
+        break;
+}
+
+require_once 'templates/header.php';
+
+if (!empty($contentFile) && file_exists($contentFile)) {
+    include $contentFile; 
+} elseif ($page !== '404') { 
+    echo "<p>Eroare 404 nu poate fi gasita aceasta pagina pe site</p>";
+}
+
+
+?>
+
+<!DOCTYPE html>
+<html>
+
+<head>
+    <link href="utils/css/style.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
+    <title>PHP Docker Test</title>
+</head>
+
+<body>

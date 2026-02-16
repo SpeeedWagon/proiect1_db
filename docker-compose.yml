@@ -1,0 +1,54 @@
+# docker-compose.yml
+version: '3.8' # Specify compose file version
+
+services:
+  app:
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+   
+    env_file:
+      - .env
+    container_name: my_php_app 
+    ports:
+      - "7070:80" 
+    volumes:
+      - ./src:/var/www/html 
+    depends_on:
+      - db 
+    networks:
+      - app-network 
+
+  db:
+    image: mysql:8.0
+    container_name: my_mysql_db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: toor
+      MYSQL_DATABASE: my_app_db
+      MYSQL_USER:  user
+      MYSQL_PASSWORD: resu
+    volumes:
+      - db_data:/var/lib/mysql
+    networks:
+      - app-network
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: my_phpmyadmin
+    restart: always
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: db        # Tell phpMyAdmin the hostname is 'db'
+      PMA_PORT: 3306      # Tell phpMyAdmin the port is 3306
+    networks:
+      - app-network    # Connect phpMyAdmin to the same network
+    depends_on:         # Good practice to wait for db
+      - db
+
+networks:
+  app-network:
+    driver: bridge 
+
+volumes:
+  db_data:

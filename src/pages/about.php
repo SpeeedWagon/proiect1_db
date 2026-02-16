@@ -1,0 +1,40 @@
+<style>
+        .fixed-size-iframe {
+            width: 700px;
+            height: 500px;
+            border: 1px solid #ccc; /* Optional: Add a border to see the frame */
+        }
+
+        .flex-container > * {
+           flex-shrink: 0;
+        }
+    </style>
+
+  <div class="container mt-5">
+        <h1 class="mb-4 text-center">Unde ne gasiti si o informatie despre noi</h1>
+        <div class="d-flex justify-content-center align-items-center  gap-4 flex-container">
+
+            <div style=""><iframe  class="fixed-size-iframe" src="https://maps.google.com/maps?width=100%25&amp;height=600&amp;hl=en&amp;q=Building%20A%20Alexandru%20Ioan%20Cuza%20University,%20Bulevardul%20Carol%20I%2011,%20Ia%C8%99i%20700506+(My%20Business%20Name)&amp;t=&amp;z=14&amp;ie=UTF8&amp;iwloc=B&amp;output=embed">
+
+            </iframe></div>                <iframe
+                    class="fixed-size-iframe"
+                    src="https://www.youtube.com/embed/dQw4w9WgXcQ" /* Example video - replace with your desired video ID */
+                    title="YouTube video player"
+                    frameborder="0"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowfullscreen>
+                </iframe>
+            </div>
+
+        </div> 
+
+    </div> 
+    
+    <ul >
+    <li>
+     
+
+      </div>
+    </li>
+  </ul>
+
