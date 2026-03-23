@@ -425,6 +425,7 @@ elseif ($page == 'register' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($user && password_verify($password, $user['password_hash'])) {
                 $_SESSION['user_id'] = $user['id'];
                 $_SESSION['username'] = $user['user_name'];
+                // $_SESSION['balance'] = $user['balance'];
                 if ($rememberMe) {
 
                     createRememberMeToken($pdo, $user['id']);

@@ -8,20 +8,26 @@
 
             <?php if (isset($_SESSION['user_id'])): ?>
                 <?php
+                $is_admin = false;
+                $balance = -1;
                 $name_id = $_SESSION['user_id'] ?? '';
                 $profile_image_path = "uploads/avatars/default.png";
                 $altText = "User Avatar";
 
                 if ($name_id && isset($pdo)) {
                     try {
-                        $sql = "SELECT profile_image_path,admin FROM users WHERE id = :id";
+                        $sql = "SELECT profile_image_path, balance FROM users WHERE id = :id";
                         $stmt = $pdo->prepare($sql);
                         $stmt->bindParam(':id', $name_id, PDO::PARAM_INT);
                         $stmt->execute();
+                        
                         $info = $stmt->fetch(PDO::FETCH_ASSOC);
-                        if ($info && !empty($info["profile_image_path"])) {
+                        if ($info && !empty($info["profile_image_path"]) && !empty(($info["balance"]))) {
                             $profile_image_path = $info["profile_image_path"];
-                            $is_admin = $info["admin"];
+                            // $is_admin = $info["admin"];
+                            // $is_admin = 0;
+                            $balance = $info["balance"];
+                            $_SESSION["balance"] = $balance;
                             $_SESSION["is_admin"] = $is_admin;
                         }
                     } catch (PDOException $e) {
@@ -36,6 +42,9 @@
                 <li class="nav-item me-3">
                     <img class="avatar" src="<?= htmlspecialchars($profile_image_path) ?>"
                         alt="<?= htmlspecialchars($altText) ?>" />
+                </li class="nav-item me-3">
+                <li class="nav-item me-2">
+                    <span class="navbar-text fs-5">Buget: <?php echo htmlspecialchars(number_format($_SESSION['balance'] ?? 0, 1)); ?>$</span>
                 </li>
                 <li class="nav-item me-2"> 
                     <a class="nav-link fs-5 <?php echo ($currentPage === 'home' ? 'active' : ''); ?>" href="index.php?page=home">Home</a>
