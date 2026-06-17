@@ -82,38 +82,62 @@ BEGIN
 END //
 DELIMITER ;
 
--- 5. Transfer Procedure (Robust Version)
-DROP PROCEDURE IF EXISTS `sp_transfer_balance`;
+DROP TRIGGER IF EXISTS `wellfare`;
+
 DELIMITER //
-CREATE PROCEDURE `sp_transfer_balance`(
-    IN p_sender_id INT UNSIGNED,
-    IN p_receiver_id INT UNSIGNED,
-    IN p_amount DECIMAL(10, 2)
-)
-BEGIN
-    DECLARE sender_bal DECIMAL(10, 2);
-    
-    -- Basic validation
-    IF p_amount <= 0 THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transfer amount must be positive.';
-    END IF;
 
-    START TRANSACTION;
-        -- Check sender balance
-        SELECT `balance` INTO sender_bal FROM `users` WHERE `id` = p_sender_id FOR UPDATE;
-
-        IF sender_bal < p_amount THEN
-            ROLLBACK;
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient funds for transfer.';
-        ELSE
-            -- Deduct from sender
-            UPDATE `users` SET `balance` = `balance` - p_amount WHERE `id` = p_sender_id;
-            -- Add to receiver
-            UPDATE `users` SET `balance` = `balance` + p_amount WHERE `id` = p_receiver_id;
-            COMMIT;
-        END IF;
-END //
+CREATE TRIGGER `wellfare`
+BEFORE INSERT on `comments`
+FOR EACH ROW
+    BEGIN
+        CALL give_me_money(NEW.user_id, 15);
+    END //
 DELIMITER ;
+
+DROP PROCEDURE IF EXISTS `give_me_money`;
+DELIMITER //
+CREATE PROCEDURE `give_me_money`(IN user_id INT UNSIGNED,IN amount DECIMAL(10,2))
+BEGIN
+    DECLARE user_balance DECIMAL(10,2);
+    SELECT `balance` INTO user_balance FROM `users` WHERE `id` = user_id;
+    IF user_balance <=0 THEN
+        UPDATE `users` SET `balance` = `balance` + amount WHERE `id` = user_id;
+    END IF;
+END //
+
+DELIMITER ;
+-- 5. Transfer Procedure (Robust Version)
+-- DROP PROCEDURE IF EXISTS `sp_transfer_balance`;
+-- DELIMITER //
+-- CREATE PROCEDURE `sp_transfer_balance`(
+--     IN p_sender_id INT UNSIGNED,
+--     IN p_receiver_id INT UNSIGNED,
+--     IN p_amount DECIMAL(10, 2)
+-- )
+-- BEGIN
+--     DECLARE sender_bal DECIMAL(10, 2);
+    
+--     -- Basic validation
+--     IF p_amount <= 0 THEN
+--         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transfer amount must be positive.';
+--     END IF;
+
+--     START TRANSACTION;
+--         -- Check sender balance
+--         SELECT `balance` INTO sender_bal FROM `users` WHERE `id` = p_sender_id FOR UPDATE;
+
+--         IF sender_bal < p_amount THEN
+--             ROLLBACK;
+--             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient funds for transfer.';
+--         ELSE
+--             -- Deduct from sender
+--             UPDATE `users` SET `balance` = `balance` - p_amount WHERE `id` = p_sender_id;
+--             -- Add to receiver
+--             UPDATE `users` SET `balance` = `balance` + p_amount WHERE `id` = p_receiver_id;
+--             COMMIT;
+--         END IF;
+-- END //
+-- DELIMITER ;
 
 -- 6. Deactivate User Procedure
 DROP PROCEDURE IF EXISTS `sp_deactivate_user`;

@@ -3,54 +3,21 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// 1. Authentication Check - Redirect immediately if not logged in
-// Already checked that it's set
+
 if (!isset($_SESSION['user_id'])) {
     $_SESSION['login_error'] = 'Logativa va rog ca sa va vizualizati date.';
     header('Location: index.php?page=login'); // Or wherever your login page is
     exit;
 }
 
-// Initialize variables
 $addCommentError = '';
 $deleteCommentError = '';
 $statusMessage = '';
-$fetchDbError = null; // Initialize as null or empty string
+$fetchDbError = null;
 $userComments = [];
 $currentUserId = $_SESSION['user_id']; 
-// 2. Process Status Messages from URL (after potential redirects)
-// if (isset($_GET['status'])) {
-//     switch ($_GET['status']) {
-//         case 'comment_added':
-//             $statusMessage = "Informatia adaugata cu succes.";
-//             break;
-//         case 'comment_deleted':
-//             $statusMessage = "Informatia stearsa cu succes.";
-//             break;
-//         case 'comment_delete_error':
-//             $deleteCommentError = "Nu a putut fi sters comentariul.";
-//             break;
-//         case 'comment_auth_error':
-//             $deleteCommentError = "Eroare de autentificare la stergere."; // More specific
-//             break;
-//         case 'comment_add_error':
-//             $addCommentError = "Nu a putut fi adaugat comentariul. Încercați din nou.";
-//             break;
-//         case 'comment_not_found':
-//             $deleteCommentError = "Comentariul nu a fost gasit.";
-//             break;
-//         case 'comment_delete_failed':
-//             $deleteCommentError = "Stergerea comentariului a esuat.";
-//             break;
-//         // Add more specific statuses as needed
-//     }
-// }
 
-// 3. Handle POST Requests
-
-
-// 4. Fetch User Comments (after all POST processing and redirects are done)
-if (isset($pdo)) { // Ensure $pdo is available
+if (isset($pdo)) {
     try {
         $sql = "SELECT id, content, created_at FROM comments WHERE user_id = :user_id ORDER BY created_at DESC";
         $stmt = $pdo->prepare($sql);
@@ -59,17 +26,14 @@ if (isset($pdo)) { // Ensure $pdo is available
     } catch (PDOException $e) {
         error_log("Error fetching comments for user {$currentUserId}: " . $e->getMessage());
         $fetchDbError = "Nu s-au putut încărca datele. Vă rugăm încercați mai târziu.";
-        // Potentially set a general error message for the user
     }
 } else {
-    $fetchDbError = "Database connection not available."; // Or handle as appropriate
+    $fetchDbError = "Database connection not available.";
 }
 
 ?>
 
-<!-- Start of your HTML content for the dashboard page -->
-<!-- Assuming you have a header include here, e.g., <?php // include 'partials/header.php'; ?> -->
-<!-- The main container for your dashboard content -->
+
 <div class="container mt-4 mb-4">
 
     <?php if ($statusMessage): ?>
