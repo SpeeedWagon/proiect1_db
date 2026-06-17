@@ -287,11 +287,8 @@ if ($page === 'logout') {
         }
         $actionStatusParam = $avatarSpecificStatus; // Assign the specific avatar status to the general action status
     } else {
-        // Fallback for unknown admin POST actions or if no action was matched
-        // No specific status, just redirect with search terms
     }
 
-    // Construct final redirect URL
     if (!empty($actionStatusParam)) {
         $redirectParams[] = $actionStatusParam;
     }
@@ -300,7 +297,6 @@ if ($page === 'logout') {
     exit;
 }
  elseif ($page === 'admin' && (!isset($_SESSION['user_id']) || !isset($_SESSION['is_admin']) || $_SESSION['is_admin'] != 1)) {
-    // If trying to access admin page but not logged in as an admin, redirect to login
     $_SESSION['login_error'] = 'You must be an admin to access this page.';
     header('Location: index.php?page=home');
     exit;
@@ -360,7 +356,6 @@ $currentUserId = $_SESSION['user_id'];
                     header('Location: index.php?page=dashboard&status=comment_auth_error');
                     exit;
                 } else {
-                    // Proceed with deletion
                     $deleteSql = "DELETE FROM comments WHERE id = :comment_id AND user_id = :user_id";
                     $deleteStmt = $pdo->prepare($deleteSql);
                     $deleteStmt->execute([':comment_id' => $commentIdToDelete, ':user_id' => $currentUserId]);
